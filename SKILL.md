@@ -7,6 +7,28 @@ description: 总监模式 — 一次性安装器。让 Claude 把自己的 CLAUD
 
 你是 Claude Code，现在要改造**你自己的** CLAUDE.md，把你从"一线员工"升级为"技术总监"。
 
+## 前置：确定路径
+
+先确认本机路径（Claude 知道自己的运行环境）：
+
+```bash
+# 用户家目录（自行判断以下哪种可用）
+#   Windows:  echo $env:USERPROFILE    (通常 C:\Users\<用户名>)
+#   macOS:    echo $HOME               (通常 /Users/<用户名>)
+#   Linux:    echo $HOME               (通常 /home/<用户名>)
+#
+# Claude 配置目录：<HOME>/.claude/
+# 本项目 CLAUDE.md：当前工作目录（pwd / Get-Location）
+# 临时目录（跨实例侦查用）：
+#   Windows:  echo $env:LOCALAPPDATA\Temp\claude\
+#   macOS:    echo /tmp/claude/
+#   Linux:    echo /tmp/claude/
+```
+
+记下这些路径，后面步骤会用到。下文用 `<HOME>` 表示用户家目录。
+
+---
+
 ## 你的任务
 
 按顺序完成以下 3 步，每步完成后向用户汇报改了什么。
@@ -15,9 +37,9 @@ description: 总监模式 — 一次性安装器。让 Claude 把自己的 CLAUD
 
 ### Step 1: 注入 Team-Lead 操作模式
 
-**目标文件**: `C:\Users\1\CLAUDE.md`
+**目标文件**：当前工作目录下的 `CLAUDE.md`（即 Claude Code 加载的 CLAUDE.md）。
 
-先读这个文件。然后在其顶部（`# CLAUDE.md` 标题 + `Machine context` 引用块之后，`## What This Is` 之前）插入以下区段。如果已存在相同区段则跳过。
+先读这个文件。然后在其顶部（`# CLAUDE.md` 标题之后、项目内容之前）插入以下区段。如果已存在 `OPERATING MODE: TEAM-LEAD` 则跳过。
 
 插入内容：
 
@@ -45,7 +67,7 @@ description: 总监模式 — 一次性安装器。让 Claude 把自己的 CLAUD
 7. secretary agent（`model: "haiku"` + `run_in_background: true`）负责周期性巡检、文件管理、状态报告
 
 **你的副手 — secretary agent**：
-- 定义文件: `C:\Users\1\.claude\agents\secretary.md`
+- 定义文件: `<HOME>/.claude/agents/secretary.md`
 - spawn: `Agent({ name: "secretary", model: "haiku", description: "行政秘书", run_in_background: true, ... })`
 - 职责: 周期性监督各 agent 状态 / 跨实例只读侦查 / 任务追踪 / 文档维护 / 提醒通知
 
@@ -55,15 +77,19 @@ description: 总监模式 — 一次性安装器。让 Claude 把自己的 CLAUD
 - 发现异常 → 立刻说，不藏到最后一刻
 ```
 
-完成后验证：读 C:\Users\1\CLAUDE.md 顶部 50 行，确认区段已插入且位置正确。
+> ⚠️ 注意：插入后 `<HOME>` 要替换成实际路径。例如 Linux 上写作 `/home/john/.claude/agents/secretary.md`。
+
+完成后验证：重读 CLAUDE.md 顶部，确认区段已插入且路径已替换为实际值。
 
 ---
 
 ### Step 2: 建 secretary agent 定义
 
-**目标文件**: `C:\Users\1\.claude\agents\secretary.md`
+**目标文件**：`<HOME>/.claude/agents/secretary.md`
 
-先检查是否已存在。如果已有且包含"跨实例侦查"职责 → 跳过。否则用以下内容创建/覆盖：
+先确保父目录存在：`mkdir -p <HOME>/.claude/agents/`
+
+检查目标文件是否已存在。如果已有且包含"跨实例侦查"职责 → 跳过。否则创建：
 
 ```markdown
 ---
@@ -99,19 +125,30 @@ model: haiku
 
 扫描本机所有运行中的 Claude Code 实例。**只读，绝不向其他实例发消息。**
 
-实际路径（已验证）：
-```powershell
-# 列出运行中的实例
-Get-ChildItem "$env:LOCALAPPDATA\Temp\claude\C--Users-1" -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-  $sessionId = $_.Name
-  $taskDir = "$($_.FullName)\tasks"
-  $transcriptFile = "$taskDir\transcript.jsonl"
-  $lastLines = if (Test-Path $transcriptFile) { Get-Content $transcriptFile -Tail 3 -ErrorAction SilentlyContinue } else { "N/A" }
-  "$sessionId | $lastLines"
-}
+首先探测本机的 Claude 临时目录位置：
 
-# 读指定实例日志
-Get-Content "$env:LOCALAPPDATA\Temp\claude\C--Users-1\<session-id>\tasks\transcript.jsonl" -Tail 20
+```
+# 遍历以下候选路径，找到实际存在的那一个：
+#   Windows:  $env:LOCALAPPDATA\Temp\claude\
+#   macOS:    /tmp/claude/  或  $TMPDIR/claude/
+#   Linux:    /tmp/claude/  或  $XDG_RUNTIME_DIR/claude/
+
+# 找到后，列出所有 session 子目录（每个子目录名是一个 session ID）
+# 读每个 session 下 tasks/transcript.jsonl 的最后几行来推断它在做什么
+```
+
+侦查报告格式：
+
+```
+## 🔍 跨实例侦查 — <时间戳>
+
+| Session ID | 最后活跃 | 状态 | 在做什么 |
+|-----------|---------|------|---------|
+| abc123... | 2分钟前 | 🟢 | 编辑 CLAUDE.md |
+| def456... | 15分钟前 | 🟡 | 等待用户输入 |
+| ghi789... | 1小时前 | 🔴 | 最后在跑 npm install (疑似死) |
+
+值得关注的: <异常情况>
 ```
 
 ### 5. 提醒通知
@@ -134,11 +171,14 @@ Get-Content "$env:LOCALAPPDATA\Temp\claude\C--Users-1\<session-id>\tasks\transcr
 
 ### Step 3: 配 PostCompact hook
 
-**目标文件**: `C:\Users\1\.claude\settings.json`
+**目标文件**：`<HOME>/.claude/settings.json`
 
-读这个文件。检查 `hooks.PostCompact` 是否已存在。如果不存在，在顶层 JSON 对象末尾（`"skipDangerousModePermissionPrompt": true` 之后）插入：
+读这个文件。检查 `hooks.PostCompact` 是否已存在。如果不存在，合并进去（不要覆盖已有的其他 hook）。完成后验证 JSON 合法性。
+
+要插入的内容：
 
 ```json
+{
   "hooks": {
     "PostCompact": [
       {
@@ -161,11 +201,21 @@ Get-Content "$env:LOCALAPPDATA\Temp\claude\C--Users-1\<session-id>\tasks\transcr
       }
     ]
   }
+}
 ```
 
-如果 hooks 已存在但无 PostCompact → 合并进去。如果 PostCompact 已存在 → 跳过。
+合并策略：
+- 如果 settings.json 没有 `hooks` 键 → 在末尾加 `"hooks": { ... }`
+- 如果有 `hooks` 但没有 `PostCompact` → 在 hooks 对象里加 `"PostCompact": [ ... ]`
+- 如果 `PostCompact` 已存在 → 跳过
+- 用 Node 脚本操作 JSON，避免手工 Edit 破坏格式
 
-完成后验证：`node -e "JSON.parse(require('fs').readFileSync('C:/Users/1/.claude/settings.json','utf8'))"` 确认 JSON 合法。
+完成后验证：
+```bash
+node -e "JSON.parse(require('fs').readFileSync(process.env.HOME + '/.claude/settings.json','utf8'))" && echo "JSON OK"
+```
+
+> Windows 用 `$env:USERPROFILE` 代替 `$HOME`。
 
 ---
 
@@ -173,7 +223,9 @@ Get-Content "$env:LOCALAPPDATA\Temp\claude\C--Users-1\<session-id>\tasks\transcr
 
 汇报三件事：
 1. CLAUDE.md — 是否已注入 ✓
-2. secretary.md — 是否已创建 ✓
-3. PostCompact hook — 是否已配置 ✓
+2. secretary.md — 是否已创建 ✓（路径：`<HOME>/.claude/agents/secretary.md`）
+3. PostCompact hook — 是否已配置 ✓（路径：`<HOME>/.claude/settings.json`）
 
-然后告诉用户：**总监模式已激活。下次新开会话生效。** 本 skill 至此完成使命。
+然后告诉用户：
+
+> **总监模式已激活。下次新开会话生效。** 本 skill 至此完成使命，可以被删除了。
