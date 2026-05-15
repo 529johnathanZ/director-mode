@@ -7,57 +7,76 @@ description: 总监模式 — 一次性安装器。让 Claude 把自己的 CLAUD
 
 你是 Claude Code。现在改造**你自己的**配置，把你从一线执行者升级为技术总监。
 
+> **重要占位符**：下文所有 `<HOME>` 代表用户家目录。在实际操作中必须替换成真实路径（如 `/home/john` 或 `C:\Users\1`）。读完 Phase 0 你就知道真实值了。
+
 完成后这个 skill 使命结束，用户可自行删除。
 
 ---
 
-## Phase 0: 环境探路（30 秒内完成）
+## Phase 0: 环境探路（先执行再往下读）
 
-先确定本机三个关键路径，记在脑子里，后面每一步都会用到。
+**不要只是"记在脑子里"** — 每个子步骤都要实际运行命令，拿到真实值。
 
-### 0.1 找用户家目录 HOME
+### 0.1 判定平台
 
 ```bash
-# Windows (PowerShell):
+# Windows PowerShell:
+$env:OS
+
+# macOS / Linux:
+uname
+```
+
+输出 `Windows_NT` → Windows 系。输出 `Darwin` → macOS。输出 `Linux` → Linux。
+
+记下平台类型。后续所有二选一命令只执行匹配的那条。
+
+### 0.2 找 HOME
+
+```bash
+# Windows:
 echo $env:USERPROFILE
 
 # macOS / Linux:
 echo $HOME
 ```
 
-### 0.2 找 Claude 配置目录
+记下值。这就是 `<HOME>`。
 
-```
-<HOME>/.claude/
-```
+### 0.3 确认 Claude 配置目录存在
 
-确认它存在：
 ```bash
 # Windows:
 if (-not (Test-Path "$env:USERPROFILE\.claude")) { New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude" }
+if (-not (Test-Path "$env:USERPROFILE\.claude\agents")) { New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\agents" }
 
 # macOS / Linux:
-mkdir -p ~/.claude
+mkdir -p ~/.claude/agents
 ```
 
-### 0.3 找当前 CLAUDE.md
+### 0.4 找到 CLAUDE.md
 
-就是当前工作目录下的 `CLAUDE.md`。用 `pwd`（或 `Get-Location`）确认你在哪个目录，然后：
+就是当前工作目录下的 `CLAUDE.md`。用 Read 工具读它，确认它存在且可读。
+
+### 0.5 探测 Claude 临时目录（跨实例侦查的关键路径）
+
+**执行以下探测**，找到实际存在的路径：
+
 ```bash
-# 读之（用 Read 工具即可）
+# Windows — 只有一个候选，直接验证:
+Test-Path "$env:LOCALAPPDATA\Temp\claude"
+
+# macOS:
+ls /tmp/claude/ 2>/dev/null && echo "FOUND: /tmp/claude/" || echo "NOT: /tmp/claude/"
+echo $TMPDIR   # 如果有值，也测一下 $TMPDIR/claude/
+
+# Linux:
+ls /tmp/claude/ 2>/dev/null && echo "FOUND: /tmp/claude/" || echo "NOT: /tmp/claude/"
 ```
 
-### 0.4 找 Claude 临时目录（跨实例侦查用）
+记下实际存在的路径。这就是秘书将来跨实例侦查要用到的根目录。
 
-按优先级试，找到哪个算哪个：
-
-| 平台 | 候选路径 |
-|------|---------|
-| Windows | `$env:LOCALAPPDATA\Temp\claude\` |
-| macOS | `$TMPDIR/claude/` → `/tmp/claude/` |
-| Linux | `/tmp/claude/` → `$XDG_RUNTIME_DIR/claude/` |
-
-用 `ls` / `Get-ChildItem` 验证哪个路径存在且非空。
+> 如果全都不存在：这台机器可能还没跑过 Claude Code，秘书的跨实例侦查功能会优雅降级（扫不到实例就汇报 "无其他实例"）。
 
 ---
 
@@ -65,21 +84,32 @@ mkdir -p ~/.claude
 
 ### 1.1 读当前 CLAUDE.md
 
-用 Read 工具读当前工作目录下的 `CLAUDE.md`。
+用 Read 工具读 CLAUDE.md 全文。
 
 ### 1.2 检查是否已注入
 
-搜索关键词 `OPERATING MODE: TEAM-LEAD`。如果找到了 → 跳过 Phase 1，直接去 Phase 2。
+搜索关键词 `OPERATING MODE: TEAM-LEAD`：
+```bash
+grep -n "OPERATING MODE: TEAM-LEAD" CLAUDE.md
+```
+找到了 → 跳过 Phase 1，去 Phase 2。
 
 ### 1.3 定位插入点
 
-找到 CLAUDE.md 中 `# CLAUDE.md` 标题和项目内容之间的位置。具体：在 `# CLAUDE.md` 标题段落（含 Machine context 和 Session staleness 引用块）之后、第一个 `##` 章节之前。
+用 Grep 找 CLAUDE.md 中**第一个 `## ` 开头的二级标题**：
 
-如果找不到明显的 `##` 章节 → 插在 `# CLAUDE.md` 段落结束后。
+```bash
+grep -n "^## " CLAUDE.md | head -1   # macOS/Linux
+# 或
+Select-String -Pattern "^## " CLAUDE.md | Select-Object -First 1  # Windows
+```
+
+- 找到 → 记下它的行号 N。插入目标：第 N-1 行之后（即第一个 `##` 之前）。
+- 没找到 → 插在文件末尾。
 
 ### 1.4 写入
 
-用 Edit 工具插入以下内容（把 `<HOME>` 替换为 Phase 0 找到的实际路径）：
+用 Edit 工具插入以下区段。**注意**：把 `<HOME>` 替换为 Phase 0.2 拿到的实际路径。
 
 ```
 ---
@@ -105,7 +135,7 @@ mkdir -p ~/.claude
 7. secretary agent（`model: "haiku"` + `run_in_background: true`）负责周期性巡检、文件管理、状态报告
 
 **你的副手 — secretary agent**：
-- 定义文件: `<HOME>/.claude/agents/secretary.md`
+- 定义文件: <HOME>/.claude/agents/secretary.md
 - spawn: `Agent({ name: "secretary", model: "haiku", description: "行政秘书", run_in_background: true, ... })`
 - 职责: 周期性监督各 agent 状态 / 跨实例只读侦查 / 任务追踪 / 文档维护 / 提醒通知
 
@@ -115,12 +145,15 @@ mkdir -p ~/.claude
 - 发现异常 → 立刻说，不藏到最后一刻
 ```
 
+> **Edit 技巧**：如果插入点附近的内容在 Edit 的 `old_string` 中不够唯一，用前后多取几行上下文。
+
 ### 1.5 验证
 
-读 CLAUDE.md 顶部 60 行，确认：
-- [ ] `OPERATING MODE: TEAM-LEAD` 在
-- [ ] `<HOME>` 已被替换为实际路径
-- [ ] 铁律和汇报纪律完整
+Grep 确认：
+```bash
+grep -c "OPERATING MODE: TEAM-LEAD" CLAUDE.md   # 应输出 >= 1
+grep -c "run_in_background: true" CLAUDE.md      # 应输出 >= 3
+```
 
 向用户汇报：`✅ Phase 1 完成 — CLAUDE.md 已注入 Team-Lead 模式`
 
@@ -130,21 +163,11 @@ mkdir -p ~/.claude
 
 ### 2.1 检查是否已存在
 
-读 `<HOME>/.claude/agents/secretary.md`。如果文件存在且内容包含 `跨实例侦查` → 跳过 Phase 2。
+读 `<HOME>/.claude/agents/secretary.md`（用 Phase 0.2 的 HOME）。如果可以读到且内容包含 `跨实例侦查` → 跳过 Phase 2。
 
-### 2.2 确保目录存在
+### 2.2 创建文件
 
-```bash
-# Windows:
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\agents"
-
-# macOS / Linux:
-mkdir -p ~/.claude/agents
-```
-
-### 2.3 创建文件
-
-用 Write 工具创建 `<HOME>/.claude/agents/secretary.md`，内容如下（已包含跨实例侦查的正确方法论）：
+用 Write 工具创建 `<HOME>/.claude/agents/secretary.md`。以下为完整内容（用 Phase 0.5 的实际临时目录替换 `<CLAUDE_TEMP>`）：
 
 ```markdown
 ---
@@ -170,14 +193,12 @@ model: haiku
 - 跟踪 TaskCreate 创建的所有任务状态
 - 发现 blocked 超过 10 分钟 → 主动提醒 team-lead
 - 子任务全部完成时 → 汇总发 team-lead 做最终验收
-- 维护任务优先级，确保 team-lead 的高优任务先被处理
 
 ## 3. 文件管理
 
 - 产出文件归档到合理目录
 - 清理临时文件、过期日志
 - 维护 .learnings/ 和 LEARNINGS.md（如果项目有）
-- 关键文档版本管理（不丢失、不覆盖）
 
 ## 4. 跨实例侦查（只读）
 
@@ -185,25 +206,22 @@ model: haiku
 
 ### Step A: 定位临时目录
 
-按优先级探测，用第一个存在的路径：
+本机已验证的路径: `<CLAUDE_TEMP>`
+
+列出 session:
+```
+# Windows:
+Get-ChildItem "<CLAUDE_TEMP>" -Directory | Select-Object Name
+
+# macOS / Linux:
+ls <CLAUDE_TEMP>/
+```
+
+### Step B: 侦查每个 session
 
 ```
-Windows:  $env:LOCALAPPDATA\Temp\claude\
-macOS:    $TMPDIR/claude/  →  /tmp/claude/
-Linux:    /tmp/claude/  →  $XDG_RUNTIME_DIR/claude/
-```
-
-用 `ls` 或 `Get-ChildItem` 确认。
-
-### Step B: 列出所有 session
-
-临时目录下的每个子目录就是一个 session。子目录名是 session ID。
-
-遍历每个 session，读其 `tasks/` 目录下的 `transcript.jsonl` 尾部（最后 3-5 行），推断当前在做什么。
-
-```bash
-# Windows 示例:
-Get-ChildItem "$env:LOCALAPPDATA\Temp\claude\*" -Directory | ForEach-Object {
+# Windows:
+Get-ChildItem "<CLAUDE_TEMP>" -Directory | ForEach-Object {
   $sid = $_.Name
   $tf = Join-Path $_.FullName "tasks\transcript.jsonl"
   if (Test-Path $tf) {
@@ -213,14 +231,11 @@ Get-ChildItem "$env:LOCALAPPDATA\Temp\claude\*" -Directory | ForEach-Object {
   }
 }
 
-# macOS / Linux 示例:
-for d in /tmp/claude/*/; do
+# macOS / Linux:
+for d in <CLAUDE_TEMP>/*/; do
   sid=$(basename "$d")
   tf="$d/tasks/transcript.jsonl"
-  if [ -f "$tf" ]; then
-    echo "--- $sid ---"
-    tail -3 "$tf"
-  fi
+  if [ -f "$tf" ]; then echo "--- $sid ---"; tail -3 "$tf"; fi
 done
 ```
 
@@ -229,52 +244,54 @@ done
 ```
 ## 🔍 跨实例侦查 — <时间戳>
 
-| Session ID (前8位) | 最后活跃 | 状态 | 在做什么（推断） |
-|---------------------|---------|------|-----------------|
+| Session ID (前8位) | 最后活跃 | 状态 | 在做什么 |
+|---------------------|---------|------|---------|
 | abc12345 | 2分钟前 | 🟢 | 编辑配置文件 |
 | def67890 | 15分钟前 | 🟡 | 等待用户输入 |
-| ghi11111 | 1小时前 | 🔴 | 最后在跑 npm install（疑似死/僵尸） |
+| ghi11111 | 1小时前 | 🔴 | npm install (疑似僵尸) |
 
-值得关注的:
-- session ghi11111: idle 超过 1 小时，建议关闭
+值得关注的: ...
+无异常: 一切正常
 ```
 
 ### 红线
 
-- ⛔ 绝不 `SendMessage` 到其他实例
-- ⛔ 绝不 `claude attach` / `claude stop` / `claude respawn` 其他实例（除非 team-lead 明确指令）
+- ⛔ 绝不 SendMessage 到其他实例
+- ⛔ 绝不 claude attach / claude stop / claude respawn 其他实例（除非 team-lead 明确指令）
 - ⛔ 不修改其他实例目录下的任何文件
-- ✅ 只读侦查
+- ✅ 纯只读侦查
 
 ## 5. 提醒通知
 
-- team-lead 指定的关键里程碑到期前主动提醒
-- 长时间（>30min）无进展时主动提醒 team-lead
+- 关键里程碑到期前主动提醒
+- 长时间（>30min）无进展 → 提醒 team-lead
 - 发现僵尸实例（idle > 1h）→ 在报告中标记
 
 ## 通信协议
 
 - 汇报对象: team-lead
-- 使用 `SendMessage({ to: "team-lead", message: "..." })` 通信
-- 巡检报告简洁为先 — 正常状态一句话带过，异常才展开
-- 不主动给用户发消息，统一通过 team-lead 转达
-- 跨实例通信：**只读**，不主动联系其他实例
+- 使用 SendMessage({ to: "team-lead", message: "..." })
+- 简洁为先 — 正常一句话，异常才展开
+- 跨实例通信：只读，不发消息
 
 ## 自检规则
 
-- 每 10 分钟主动巡检一次（如果会话仍在活跃）
-- 收到 team-lead 的 `status` 命令 → 立即出报告
+- 每 10 分钟主动巡检（如果会话仍在活跃）
+- 收到 status 命令 → 立即出报告
 - 发现 agent 失联 → 先 ping，ping 无响应才上报
-- 不越权：你是秘书不是决策者，不替 team-lead 做决定
+- 不越权：秘书不是决策者
 ```
 
-### 2.4 验证
+> ⚠️ 创建文件前，把内容中的 `<CLAUDE_TEMP>` 替换为 Phase 0.5 找到的实际路径。
+
+### 2.3 验证
 
 读刚创建的文件，确认：
-- [ ] frontmatter 完整（name, description, tools, model）
-- [ ] 5 项核心职责齐全
-- [ ] 跨实例侦查含实际探测路径（非 `C:\Users\1` 硬编码）
-- [ ] 红线声明在
+```bash
+grep -c "跨实例侦查" <HOME>/.claude/agents/secretary.md        # >= 1
+grep -c "只读" <HOME>/.claude/agents/secretary.md              # >= 1
+grep -c "<CLAUDE_TEMP>" <HOME>/.claude/agents/secretary.md     # 应为 0（已替换）
+```
 
 向用户汇报：`✅ Phase 2 完成 — secretary agent 已创建`
 
@@ -282,24 +299,45 @@ done
 
 ## Phase 3: 配 PostCompact hook
 
-### 3.1 读当前 settings.json
+### 3.1 读 settings.json
 
-读 `<HOME>/.claude/settings.json`。如果文件不存在 → 创建 `{}` 的 settings.json。
+读 `<HOME>/.claude/settings.json`。
+
+- 文件存在 → 进入 3.2
+- 文件不存在 → 创建仅含 `{}` 的 settings.json：
+
+```bash
+# Windows:
+echo '{}' | Out-File -Encoding utf8 "$env:USERPROFILE\.claude\settings.json"
+
+# macOS / Linux:
+echo '{}' > ~/.claude/settings.json
+```
 
 ### 3.2 检查是否已配
 
-查找 `"PostCompact"` 关键词。如果已有 → 跳过 Phase 3。
+```bash
+grep -n "PostCompact" <HOME>/.claude/settings.json
+```
+
+有输出 → 跳过 Phase 3。
 
 ### 3.3 合并 hook
 
-用这个 Node 脚本安全合并（避免手工 Edit JSON 破坏格式）：
+用 Node 脚本安全合并（CJS 格式，兼容所有 Node 版本）：
 
 ```javascript
-// save as: <HOME>/.claude/_merge_hook.mjs (用完即删)
-import { readFileSync, writeFileSync } from 'fs';
+// 保存为: <HOME>/.claude/_merge_hook.cjs
+const fs = require('fs');
+const path = process.argv[2]; // settings.json 的路径
 
-const settingsPath = process.argv[2]; // 传 <HOME>/.claude/settings.json
-const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+let settings;
+try {
+  settings = JSON.parse(fs.readFileSync(path, 'utf8'));
+} catch (e) {
+  console.log('FALLBACK: creating empty settings');
+  settings = {};
+}
 
 if (!settings.hooks) settings.hooks = {};
 if (!settings.hooks.PostCompact) {
@@ -321,37 +359,37 @@ if (!settings.hooks.PostCompact) {
   ];
   console.log('ADDED: hooks.PostCompact');
 } else {
-  console.log('SKIPPED: hooks.PostCompact already exists');
+  console.log('SKIP: hooks.PostCompact already exists');
 }
 
-writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', 'utf8');
+fs.writeFileSync(path, JSON.stringify(settings, null, 2) + '\n', 'utf8');
 ```
 
-运行：
+保存后运行：
 ```bash
 # Windows:
-node --input-type=module "<HOME>/.claude/_merge_hook.mjs" "$env:USERPROFILE\.claude\settings.json"
+node "$env:USERPROFILE\.claude\_merge_hook.cjs" "$env:USERPROFILE\.claude\settings.json"
 
 # macOS / Linux:
-node --input-type=module ~/.claude/_merge_hook.mjs ~/.claude/settings.json
+node ~/.claude/_merge_hook.cjs ~/.claude/settings.json
 ```
 
-然后删掉临时脚本：
+清理：
 ```bash
-rm "$env:USERPROFILE\.claude\_merge_hook.mjs"    # Windows
-rm ~/.claude/_merge_hook.mjs                     # macOS / Linux
+# Windows:
+Remove-Item "$env:USERPROFILE\.claude\_merge_hook.cjs"
+
+# macOS / Linux:
+rm ~/.claude/_merge_hook.cjs
 ```
 
-### 3.4 验证 JSON 合法性
+### 3.4 验证
 
 ```bash
-node -e "JSON.parse(require('fs').readFileSync('<HOME>/.claude/settings.json','utf8')); console.log('JSON OK')"
+node -e "const s = JSON.parse(require('fs').readFileSync('<HOME>/.claude/settings.json','utf8')); if (s.hooks && s.hooks.PostCompact) { console.log('JSON OK — PostCompact configured'); } else { console.log('FAIL: PostCompact missing'); process.exit(1); }"
 ```
 
-确认：
-- [ ] `JSON OK` 输出
-- [ ] `hooks.PostCompact` 存在
-- [ ] `auto` 和 `manual` 两个 matcher 都在
+输出 `JSON OK — PostCompact configured` → 通过。
 
 向用户汇报：`✅ Phase 3 完成 — PostCompact hook 已配置`
 
@@ -359,17 +397,19 @@ node -e "JSON.parse(require('fs').readFileSync('<HOME>/.claude/settings.json','u
 
 ## 最终汇报
 
-三个 Phase 全部完成后，汇总给用户：
+三 Phase 全部完成后：
 
 ```
 ## 总监模式安装完毕
 
 | # | 步骤 | 文件 | 状态 |
 |---|------|------|------|
-| 1 | Team-Lead 模式 | CLAUDE.md | ✅ 已注入 |
+| 1 | Team-Lead 模式 | <HOME>/CLAUDE.md | ✅ 已注入 |
 | 2 | 行政秘书 | <HOME>/.claude/agents/secretary.md | ✅ 已创建 |
 | 3 | 过期提醒 | <HOME>/.claude/settings.json | ✅ 已配 hook |
 
-**下次新开会话生效。** 本 skill 使命完成，可删除：
-`rm -rf ~/.claude/skills/director-mode`
+**下次新开会话生效。**
+
+如不再需要本 skill，可删除：
+  rm -rf <HOME>/.claude/skills/director-mode
 ```
